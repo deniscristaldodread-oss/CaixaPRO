@@ -1,0 +1,319 @@
+<!DOCTYPE html><html lang="pt-br">
+<head>
+<meta charset="UTF-8">
+<title>Controle Financeiro Pro</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<!-- PWA -->
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#6366f1">
+<link rel="apple-touch-icon" href="icone.png">
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+
+<style>
+:root{--bg:#f5f7fb;--card:#ffffff;--text:#1f2937;--muted:#6b7280;--primary:#6366f1}
+body{margin:0;font-family:system-ui;background:var(--bg);color:var(--text)}
+.container{max-width:480px;margin:auto;padding:16px}
+h1{font-size:22px;margin-bottom:10px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.card{background:var(--card);border-radius:16px;padding:14px;box-shadow:0 2px 8px rgba(0,0,0,0.05);text-align:center}
+.card span{font-size:12px;color:var(--muted);display:block;margin-bottom:6px}
+.card strong{font-size:18px}
+.form{margin-top:16px;display:flex;flex-direction:column;gap:10px}
+input,select{padding:12px;border-radius:10px;border:1px solid #ddd;font-size:14px}
+button{padding:14px;border:none;border-radius:12px;font-weight:bold;background:var(--primary);color:white}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none}
+.box{background:white;margin:40px auto;padding:15px;border-radius:12px;max-width:400px}
+.linha{display:flex;justify-content:space-between;align-items:center;border:1px solid #ddd;padding:8px;border-radius:10px;margin-top:6px}
+footer{text-align:center;margin:20px;font-size:12px;color:#6b7280}
+.lucroPos{color:green;font-weight:bold}
+.lucroNeg{color:red;font-weight:bold}
+.comprovante{background:#fff;padding:12px;border-radius:12px}
+.totalVendas{margin-top:10px;font-weight:bold;text-align:right}
+</style>
+</head>
+
+<body>
+<div class="container">
+<h1>Controle Financeiro</h1>
+
+<div class="grid">
+<div class="card"><span>CAIXA INICIAL</span><strong id="vCaixa">R$ 0,00</strong></div>
+<div class="card"><span>DINHEIRO</span><strong id="vDinheiro">R$ 0,00</strong></div>
+<div class="card"><span>CORTESIA</span><strong id="vCortesia">R$ 0,00</strong></div>
+<div class="card"><span>DIÁRIAS</span><strong id="vDiarias">R$ 0,00</strong></div>
+<div class="card" style="grid-column:1/-1"><span>RESULTADO FINAL</span><strong id="vResultado">R$ 0,00</strong></div>
+</div>
+
+<div class="form">
+<input type="date" id="data">
+<select id="responsavel"></select>
+<input type="number" id="caixaInicial" placeholder="Caixa inicial">
+<input type="number" id="dinheiro" placeholder="Dinheiro">
+<input type="number" id="cortesia" placeholder="Cortesia">
+
+<div id="diarias"></div>
+<button type="button" id="btnAddDiaria">+ Adicionar diária</button>
+
+<input type="number" id="fundo" placeholder="Fundo próximo dia">
+
+<button type="button" id="btnCalcular">Fechar Caixa</button>
+<button type="button" id="btnExportar">Exportar</button>
+
+<div style="display:flex;gap:10px">
+<button type="button" id="btnVendas">🧾</button>
+<button type="button" id="btnConfig">⚙️</button>
+<button type="button" id="btnHistorico">📂</button>
+</div>
+</div>
+
+<div id="resultado"></div>
+</div>
+
+<div class="modal" id="configModal"><div class="box">
+<h3>Colaboradores</h3>
+<input id="nomeNovo" placeholder="Nome">
+<input id="valorNovo" type="number" placeholder="Diária">
+<input id="turnoNovo" placeholder="Turno">
+<button id="btnSalvarColab">Salvar</button>
+<div id="lista"></div>
+<button id="btnFecharConfig">Fechar</button>
+</div></div>
+
+<div class="modal" id="vendasModal"><div class="box">
+<h3>Vendas</h3>
+<input id="nomeVenda" placeholder="Descrição">
+<input id="valorVenda" type="number" placeholder="Valor">
+<button id="btnAddVenda">Adicionar</button>
+
+<div id="listaVendas"></div>
+<div id="totalVendas" class="totalVendas">Total: R$ 0,00</div>
+
+<button id="btnExportarVendas">Exportar Vendas</button>
+<button id="btnFecharVendas">Fechar</button>
+</div></div>
+
+<div class="modal" id="historicoModal"><div class="box">
+<h3>Histórico</h3>
+<div id="listaHistorico"></div>
+<button id="btnFecharHistorico">Fechar</button>
+</div></div>
+
+<script>
+document.addEventListener('DOMContentLoaded',()=>{
+
+const el = id => document.getElementById(id)
+const formatar = v => (v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})
+
+const getColabs=()=>JSON.parse(localStorage.getItem('colabs')||'[]')
+const setColabs=v=>localStorage.setItem('colabs',JSON.stringify(v))
+const getVendas=()=>JSON.parse(localStorage.getItem('vendas')||'[]')
+const setVendas=v=>localStorage.setItem('vendas',JSON.stringify(v))
+const getHist=()=>JSON.parse(localStorage.getItem('hist')||'[]')
+const setHist=v=>localStorage.setItem('hist',JSON.stringify(v))
+
+function carregarResponsavel(){
+ el('responsavel').innerHTML='<option>Selecionar responsável</option>'
+ getColabs().forEach(c=>{
+   el('responsavel').innerHTML+=`<option>${c.nome} (${c.turno})</option>`
+ })
+}
+
+function renderColabs(){
+ const lista=el('lista'); lista.innerHTML=''
+ getColabs().forEach((c,i)=>{
+  const d=document.createElement('div'); d.className='linha'
+  d.innerHTML=`<span>${c.nome} (${c.turno})</span><button>❌</button>`
+  d.querySelector('button').onclick=()=>{
+    let l=getColabs(); l.splice(i,1); setColabs(l); renderColabs(); carregarResponsavel()
+  }
+  lista.appendChild(d)
+ })
+}
+
+el('btnSalvarColab').onclick=()=>{
+ const n=el('nomeNovo').value.trim()
+ const v=parseFloat(el('valorNovo').value)||0
+ const t=el('turnoNovo').value.trim()
+ if(!n||!v||!t) return alert('Preencha tudo')
+ const l=getColabs(); l.push({nome:n,valor:v,turno:t}); setColabs(l)
+ renderColabs(); carregarResponsavel()
+}
+
+el('btnAddDiaria').onclick=()=>{
+ const container=el('diarias')
+ const div=document.createElement('div')
+ let opts=''
+ getColabs().forEach(c=>opts+=`<option value="${c.valor}">${c.nome} (${c.turno})</option>`)
+ div.innerHTML=`<select><option></option>${opts}</select><input type="number">`
+ const sel=div.querySelector('select')
+ const inp=div.querySelector('input')
+ sel.onchange=()=>inp.value=sel.value
+ container.appendChild(div)
+}
+
+const somaDiarias=()=>{
+ let t=0; document.querySelectorAll('#diarias input').forEach(i=>t+=parseFloat(i.value)||0); return t
+}
+
+function renderVendas(){
+ const lista=el('listaVendas')
+ lista.innerHTML=''
+ let total=0
+
+ getVendas().forEach((v,i)=>{
+  total+=v.valor
+  const d=document.createElement('div')
+  d.className='linha'
+  const span=document.createElement('span')
+  span.innerHTML=`${v.nome} = ${formatar(v.valor)}`
+  const btnExcluir=document.createElement('button')
+  btnExcluir.textContent='❌'
+  btnExcluir.onclick=()=>{
+    let l=getVendas()
+    l.splice(i,1)
+    setVendas(l)
+    renderVendas()
+  }
+  d.appendChild(span)
+  d.appendChild(btnExcluir)
+  lista.appendChild(d)
+ })
+
+ el('totalVendas').innerText = "Total: " + formatar(total)
+}
+
+el('btnAddVenda').onclick=()=>{
+ const nome=el('nomeVenda').value.trim()
+ const valor=parseFloat(el('valorVenda').value)||0
+ if(!nome||!valor) return alert('Preencha nome e valor')
+
+ let lista=getVendas()
+ let ex=lista.find(v=>v.nome.toLowerCase()===nome.toLowerCase())
+
+ if(ex){
+  if(!ex.historico) ex.historico=[ex.valor]
+  ex.historico.push(valor)
+  ex.valor=ex.historico.reduce((s,v)=>s+v,0)
+ } else {
+  lista.push({nome,valor,historico:[valor]})
+ }
+
+ setVendas(lista)
+ renderVendas()
+}
+
+el('btnExportarVendas').onclick=()=>{
+ html2canvas(el('vendasModal')).then(c=>{
+  const a=document.createElement('a')
+  a.href=c.toDataURL()
+  a.download='vendas.png'
+  a.click()
+ })
+}
+
+el('btnCalcular').onclick=()=>{
+ const ci=parseFloat(el('caixaInicial').value)||0
+ const din=parseFloat(el('dinheiro').value)||0
+ const cor=parseFloat(el('cortesia').value)||0
+ const fundo=parseFloat(el('fundo').value)||0
+ const dia=somaDiarias()
+
+ const entradas=din+cor
+ const lucro=(ci+entradas)-dia-fundo
+
+ el('vCaixa').innerText=formatar(ci)
+ el('vDinheiro').innerText=formatar(din)
+ el('vCortesia').innerText=formatar(cor)
+ el('vDiarias').innerText=formatar(dia)
+ el('vResultado').innerText=formatar(lucro)
+
+ const dataVal=el('data').value
+ let dataBr='-'
+ if(dataVal){
+  const [ano, mes, dia] = dataVal.split('-')
+  const dataObj = new Date(ano, mes - 1, dia)
+  dataBr = dataObj.toLocaleDateString('pt-BR')
+ }
+
+ const resp=el('responsavel').value||'-'
+ const classe=lucro>=0?'lucroPos':'lucroNeg'
+
+ el('resultado').innerHTML=`
+ <div class="comprovante">
+ 📅 ${dataBr}<br>
+ 👤 ${resp}<br><hr>
+
+ 💰 Caixa inicial: ${formatar(ci)}<br>
+ 💵 Dinheiro: ${formatar(din)}<br>
+ 🎁 Cortesia: ${formatar(cor)}<br>
+
+ 📥 Entradas: ${formatar(entradas)}<br>
+ 📉 Diárias: ${formatar(dia)}<br>
+ 🔁 Fundo: ${formatar(fundo)}<br><hr>
+
+ <strong class="${classe}">💵 Resultado: ${formatar(lucro)}</strong>
+ </div>
+ `
+
+ let hist=getHist()
+ hist.unshift({html:el('resultado').innerHTML})
+ setHist(hist)
+}
+
+el('btnExportar').onclick=()=>{
+ html2canvas(el('resultado')).then(c=>{
+  const a=document.createElement('a')
+  a.href=c.toDataURL()
+  a.download='comprovante.png'
+  a.click()
+ })
+}
+
+el('btnHistorico').onclick=()=>{el('historicoModal').style.display='block'; renderHist()}
+el('btnFecharHistorico').onclick=()=>el('historicoModal').style.display='none'
+
+function renderHist(){
+ const lista=el('listaHistorico')
+ lista.innerHTML=''
+ let hist=getHist()
+ hist.forEach((h,i)=>{
+  const div=document.createElement('div')
+  div.className='linha'
+  const info=document.createElement('div')
+  info.innerHTML=h.html
+  const btn=document.createElement('button')
+  btn.textContent='❌'
+  btn.onclick=()=>{
+    let h2=getHist()
+    h2.splice(i,1)
+    setHist(h2)
+    renderHist()
+  }
+  div.appendChild(info)
+  div.appendChild(btn)
+  lista.appendChild(div)
+ })
+}
+
+el('btnConfig').onclick=()=>{el('configModal').style.display='block'; renderColabs()}
+el('btnFecharConfig').onclick=()=>el('configModal').style.display='none'
+el('btnVendas').onclick=()=>{el('vendasModal').style.display='block'; renderVendas()}
+el('btnFecharVendas').onclick=()=>el('vendasModal').style.display='none'
+
+renderColabs(); carregarResponsavel()
+
+})
+
+// SERVICE WORKER
+if ('serviceWorker' in navigator) {
+ window.addEventListener('load', () => {
+  navigator.serviceWorker.register('sw.js')
+ })
+}
+</script>
+
+<footer>Aplicativo criado por Denis Cristaldo</footer>
+</body>
+</html>
